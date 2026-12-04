@@ -31,7 +31,7 @@ after(async () => { await c?.end(); });
 
 test('les migrations s’appliquent sur une base vide, puis ne font plus rien', async () => {
   const applied = await migrate(db, DIR);
-  assert.deepEqual(applied.map((m) => m.version), ['001']);
+  assert.deepEqual(applied.map((m) => m.version), ['001', '002']);
   assert.deepEqual(await migrate(db, DIR), []);
 });
 

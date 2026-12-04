@@ -84,3 +84,30 @@ Variables (projet Vercel de l'annexe) :
 
 Opérations : `status`, `orders.list`, `order.get`, `members.list`, `audit.list`, `member.set_status`.
 Aucune adresse de fichier ni aucun secret n'est renvoyé au siège.
+
+## Espace des membres (v0.4.0)
+
+Adresse : **https://annexe.emanprod.com/connexion** (lien « Espace membres » en haut à droite de
+chaque page). Aucune inscription publique : chaque compte part d'une invitation.
+
+**Premier administrateur** (une seule fois) :
+1. Neon, projet de l'annexe → SQL Editor : exécuter `db/install-neon.sql` (sûr à relancer).
+2. Ouvrir `db/premier-administrateur.sql`, remplacer l'e-mail et le nom, l'exécuter : le lien
+   d'invitation s'affiche. (Ou, depuis un ordinateur avec le `.env` de production :
+   `npm run membre:inviter -- adresse@exemple.com "Prénom Nom"`.)
+3. Ouvrir le lien : choisir le mot de passe, puis scanner le QR code avec Google Authenticator
+   (obligatoire pour les administrateurs et responsables). Noter les codes de secours.
+4. Ensuite, inviter l'équipe depuis **Membres** : le lien d'invitation s'affiche, à envoyer à la
+   personne (WhatsApp, SMS). Les liens de nouveau mot de passe se créent au même endroit.
+
+Pages : tableau de bord, commandes (comptoir, en ligne, siège), commandes QR, détail avec
+« ouverte par … » et statuts (reçue → prise en charge → en traitement → traitée → clôturée),
+QR codes (création, impression, désactivation), bannières de l'accueil, membres, journal,
+mon compte (mot de passe, Google Authenticator).
+
+Sécurité : mots de passe scrypt, cookie de session HttpOnly/Secure/SameSite=Strict, blocage
+15 min après 5 essais, droits relus en base à chaque appel, code 2FA récent (10 min) pour les
+actions sensibles (annuler une commande, gérer les membres), journal non modifiable.
+
+Pas encore en service : le **dépôt de fichiers en ligne** (il faut d'abord le bucket Backblaze de
+l'annexe et ses clés). Les commandes QR apparaîtront dès son ouverture.

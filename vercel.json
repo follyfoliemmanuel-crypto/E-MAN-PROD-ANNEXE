@@ -1,53 +1,11 @@
 {
-  "cleanUrls": true,
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
   "trailingSlash": false,
   "rewrites": [
     {
-      "source": "/nous-trouver",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/qr-code",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/services",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/espace",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/connexion",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/depot",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/depot/:path*",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/d/:code([A-Za-z0-9]{6})",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/connexion/:path*",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/invitation/:path*",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/mot-de-passe/:path*",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/espace/:path*",
+      "source": "/((?!api/|assets/|fonts/|images/).*)",
       "destination": "/index.html"
     }
   ],

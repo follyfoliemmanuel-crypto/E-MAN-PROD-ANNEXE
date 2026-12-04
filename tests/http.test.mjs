@@ -45,7 +45,7 @@ test('santé détaillée : réservée au secret de la tâche planifiée, sans au
   const d = await r.json();
   assert.equal(d.config.storage, 'non_configure');
   assert.equal(d.database.reachable, true);
-  assert.equal(d.database.schema, '001');
+  assert.equal(d.database.schema, '002');
   const text = JSON.stringify(d);
   assert.ok(!text.includes(CRON) && !text.includes('postgres') && !text.includes('sel-de-test'));
 });

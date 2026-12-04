@@ -1,7 +1,7 @@
 {
   "name": "eman-prod-annexe",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "E-MAN PROD ANNEXE : dépôt de fichiers, commandes classiques et par QR code, espace des membres (annexe.emanprod.com).",
   "type": "module",
   "scripts": {
@@ -12,7 +12,9 @@
     "db:status": "node scripts/db.mjs status",
     "db:check": "node scripts/db.mjs check",
     "config:check": "node scripts/config-check.mjs",
-    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "membre:inviter": "node scripts/invite.mjs",
+    "db:sql": "node scripts/build-install-sql.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.1",
@@ -27,21 +29,5 @@
   },
   "engines": {
     "node": ">=24.7"
-  },
-  "main": "vite.config.js",
-  "directories": {
-    "doc": "docs",
-    "test": "tests"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/follyfoliemmanuel-crypto/E-MAN-PROD-ANNEXE.git"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/follyfoliemmanuel-crypto/E-MAN-PROD-ANNEXE/issues"
-  },
-  "homepage": "https://github.com/follyfoliemmanuel-crypto/E-MAN-PROD-ANNEXE#readme"
+  }
 }
