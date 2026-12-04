@@ -67,3 +67,20 @@ npm test               tests (TEST_DATABASE_URL = base de test VIDE et dédiée,
 - Migrations additives ; tout retrait passe par un script de retour arrière dans `db/rollback/`.
 - Aucun secret dans le dépôt ni dans le code du navigateur (`src/`) ; jamais de variable `VITE_` secrète.
 - Avant une migration en production : créer une branche Neon (copie instantanée de la base).
+
+## Liaison avec le siège (v0.3.0)
+
+`POST /api/v1/siege` est la seule entrée du siège. Chaque appel doit être signé avec la clé Ed25519
+du siège (vérification de la signature, horodatage ± 5 min, nonce à usage unique, empreinte du
+contenu), sinon il est refusé et noté au journal. Les actions du siège sont journalisées au nom
+« Siège — Prénom Nom », jamais comme celles d'un membre.
+
+Variables (projet Vercel de l'annexe) :
+- `SIEGE_KEY_ID` : identifiant de la clé, le même qu'au siège ;
+- `SIEGE_PUBLIC_KEY` : clé PUBLIQUE affichée par `npm run annexe:keys` au siège (jamais la privée :
+  elle est refusée) ;
+- `SIEGE_SCOPES` (facultatif) : lecture seule par défaut (`status:read,orders:read,members:read,audit:read`) ;
+  ajouter `members:write` pour autoriser le siège à activer / désactiver un membre.
+
+Opérations : `status`, `orders.list`, `order.get`, `members.list`, `audit.list`, `member.set_status`.
+Aucune adresse de fichier ni aucun secret n'est renvoyé au siège.

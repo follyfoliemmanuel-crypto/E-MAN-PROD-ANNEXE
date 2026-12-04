@@ -4,6 +4,7 @@
 // - Le stockage et la liaison avec le siège peuvent être ajoutés plus tard : tant qu'ils ne sont
 //   pas configurés, les fonctions correspondantes restent fermées (jamais de repli sur un autre compte).
 import { z } from 'zod';
+import { siegeConfig } from './siege.js';
 
 const secret = (name) => z.string({ required_error: `${name} manquante.` })
   .min(32, `${name} : 32 caractères au moins.`)
@@ -60,7 +61,14 @@ export function checkConfig(env = process.env) {
     storage = 'incomplet';
     problems.push(`Stockage incomplet : manque ${STORAGE_KEYS.filter((k) => !present.includes(k)).join(', ')}.`);
   }
-  const siege = optional.parse(env.SIEGE_PUBLIC_KEY) ? 'configure' : 'non_configure';
+  let siege = 'non_configure';
+  const sc = siegeConfig(env);
+  if (sc?.error) { siege = 'invalide'; problems.push(`Liaison siège : ${sc.error}`); }
+  else if (sc) {
+    siege = 'configure';
+    if (!/^[a-z0-9-]{3,40}$/.test(sc.keyId)) { siege = 'invalide'; problems.push('SIEGE_KEY_ID : lettres minuscules, chiffres et tirets.'); }
+    if (/PRIVATE/.test(String(env.SIEGE_PUBLIC_KEY))) { siege = 'invalide'; problems.push('SIEGE_PUBLIC_KEY contient une clé PRIVÉE : retirez-la immédiatement et générez une nouvelle paire au siège.'); }
+  }
   return { ok: problems.length === 0, problems, storage, siege };
 }
 
