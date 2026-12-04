@@ -54,9 +54,27 @@ suivant. Envois abandonnés : effacés après 24 h.
    (`B2_ENDPOINT`, `B2_REGION`, `B2_SIGNER_KEY_ID`, `B2_SIGNER_KEY`, `B2_MANAGER_KEY_ID`,
    `B2_MANAGER_KEY`). Deux clés limitées à `EMANANNEXE` : signature (readFiles, writeFiles) et
    gestion (listFiles, readFiles, deleteFiles). `CRON_SECRET` est déjà obligatoire.
-3. **CORS du bucket** (envoi et aperçu depuis le site) :
+3. **CORS du bucket** (OBLIGATOIRE : sans elle, le navigateur bloque l'envoi et le client voit
+   « Le fichier n’a pas pu être transmis au stockage »). Les choix proposés dans le site de
+   Backblaze (« Share everything… ») ne servent qu'aux téléchargements : l'envoi (`s3_put`)
+   demande une règle personnalisée, posée avec l'outil en ligne de commande de Backblaze :
    ```
-   b2 bucket update EMANANNEXE --cors-rules '[{"corsRuleName":"annexe-envoi","allowedOrigins":["https://annexe.emanprod.com"],"allowedOperations":["s3_put","s3_get","s3_head"],"allowedHeaders":["content-type","range"],"exposeHeaders":["x-amz-version-id"],"maxAgeSeconds":3600}]'
+   pip install b2
+   b2 account authorize            # avec la clé principale du compte (ou une clé ayant writeBuckets)
+   b2 bucket update EMANANNEXE --cors-rules '[{"corsRuleName":"annexe-envoi","allowedOrigins":["https://annexe.emanprod.com"],"allowedOperations":["s3_put","s3_get","s3_head"],"allowedHeaders":["*"],"exposeHeaders":["x-amz-version-id"],"maxAgeSeconds":3600}]'
    ```
+   Les deux clés du site (signature, gestion) n'ont pas le droit de modifier le bucket : c'est voulu.
+   Dans Backblaze, l'onglet CORS du bucket affiche ensuite « custom rules ».
 4. En local avec le `.env` de l'annexe : `npm run b2:check` (vrai bucket : privé, CORS, envoi signé,
    taille imposée, version, lien temporaire, séparation des clés, suppression de toutes les versions).
+
+## Test d’envoi
+Espace des membres → **Dépôt par QR code** → **Tester l’envoi** : un petit fichier part de VOTRE
+navigateur vers le bucket, exactement comme pour un client, puis il est effacé.
+- « Envoi réussi » : tout fonctionne.
+- « Le navigateur n’a pas pu joindre le stockage » : règle CORS absente ou incorrecte (étape 3).
+- « Le stockage a refusé la signature (403) » : clé « signature » sans droit d'écriture sur
+  `EMANANNEXE`, ou heure du serveur décalée. En dernier recours : variable `B2_SIGN_CONTENT_LENGTH=0`.
+
+Chaque échec d'envoi chez un client est aussi noté au journal (« Envoi d’un client échoué », sans
+donnée personnelle) et signalé en haut de la page Dépôt par QR code.

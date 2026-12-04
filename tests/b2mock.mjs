@@ -9,7 +9,7 @@ const KEYS = {
   'annexe-signer-id': { secret: 'annexe-signer-secret-test', caps: ['read', 'write'] },
   'annexe-manager-id': { secret: 'annexe-manager-secret-test', caps: ['list', 'read', 'delete'] },
 };
-const ORIGINS = ['http://127.0.0.1:8797', 'https://annexe.emanprod.com'];
+const ORIGINS = process.env.MOCK_ORIGINS !== undefined ? process.env.MOCK_ORIGINS.split(',').filter(Boolean) : ['http://127.0.0.1:8797', 'https://annexe.emanprod.com'];
 const store = new Map(); // key -> [{versionId, body, type, marker}]
 const log = [];
 let fail = null; // 'delete' : les suppressions échouent (panne simulée)

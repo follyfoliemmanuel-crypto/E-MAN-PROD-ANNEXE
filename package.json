@@ -1,7 +1,7 @@
 {
   "name": "eman-prod-annexe",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "E-MAN PROD ANNEXE : dépôt de fichiers, commandes classiques et par QR code, espace des membres (annexe.emanprod.com).",
   "type": "module",
   "scripts": {

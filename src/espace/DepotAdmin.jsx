@@ -16,6 +16,7 @@ export function DepotAdmin({ notify }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [posterFormat, setPosterFormat] = useState('a4');
+  const [test, setTest] = useState(null);
   useEffect(() => { depotApi.admin().then((c) => { setCfg(c); setDraft(structuredClone(c)); }).catch((e) => setError(e.message)); }, []);
   const qr = useMemo(() => { try { return qrSvgString(DEPOT_URL, { size: 220 }); } catch (e) { return ''; } }, [cfg?.qr_version]); // eslint-disable-line react-hooks/exhaustive-deps
   const poster = useMemo(() => { try { const f = FORMATS[posterFormat]; return posterSvg(f.w, f.h); } catch { return ''; } }, [posterFormat]);
@@ -56,6 +57,16 @@ export function DepotAdmin({ notify }) {
     setBusy('pdf');
     try { const f = FORMATS[posterFormat]; download(await posterPdfBlob(f.w, f.h), `affiche-qr-eman-prod-annexe-${posterFormat}.pdf`); } catch (e) { notify(`PDF impossible à créer : ${e.message}`, 'error'); } finally { setBusy(''); }
   }
+  async function runTest() {
+    setBusy('test'); setTest(null);
+    try {
+      const r = await depotApi.testUpload();
+      if (r.ok) setTest({ ok: true, text: 'Envoi réussi : le stockage accepte les fichiers envoyés depuis ce site.' });
+      else if (r.browser_status === 0) setTest({ ok: false, text: `Le navigateur n’a pas pu joindre le stockage. Cause la plus probable : la règle CORS du bucket n’autorise pas l’envoi (s3_put) depuis ${window.location.origin}. Voir docs/DEPOT-QR-CODE.md, « CORS du bucket ».` });
+      else if (r.browser_status === 403) setTest({ ok: false, text: 'Le stockage a refusé la signature (403). Vérifiez la clé « signature » du stockage (droit d’écriture sur le bucket EMANANNEXE) dans Vercel. Voir docs/DEPOT-QR-CODE.md, « Test d’envoi ».' });
+      else setTest({ ok: false, text: `Réponse inattendue du stockage (${r.browser_status}).` });
+    } catch (e) { setTest({ ok: false, text: e.message }); } finally { setBusy(''); }
+  }
   const printPoster = () => window.open(`/depot/affiche?format=${posterFormat}&print=1`, '_blank', 'noopener');
   const openPoster = () => window.open(`/depot/affiche?format=${posterFormat}`, '_blank', 'noopener');
 
@@ -86,6 +97,14 @@ export function DepotAdmin({ notify }) {
             <button type="button" className="btn btnGhost btnSmall" onClick={() => save({ regenerate_qr: true })} disabled={Boolean(busy)}><RefreshCw size={15} aria-hidden="true" /> Régénérer</button>
           </div>
         </div>
+      </section>
+
+      <section className="spaceBlock">
+        <h2 className="subTitle">Vérifier l’envoi des fichiers</h2>
+        {cfg.upload_failures_24h > 0 && <p className="formError" role="alert">{cfg.upload_failures_24h} envoi{cfg.upload_failures_24h > 1 ? 's' : ''} de client{cfg.upload_failures_24h > 1 ? 's' : ''} n’{cfg.upload_failures_24h > 1 ? 'ont' : 'a'} pas pu atteindre le stockage ces dernières 24 h. Lancez le test ci-dessous.</p>}
+        <p className="hint">Envoie un petit fichier de test depuis ce navigateur vers le stockage de l’annexe, exactement comme un client, puis l’efface.</p>
+        <div className="formActions"><button type="button" className="btn btnGhost btnSmall" onClick={runTest} disabled={busy === 'test'}>{busy === 'test' ? 'Test en cours…' : 'Tester l’envoi'}</button></div>
+        {test && <p className={test.ok ? 'hint' : 'formError'} role="status">{test.text}</p>}
       </section>
 
       <section className="spaceBlock">

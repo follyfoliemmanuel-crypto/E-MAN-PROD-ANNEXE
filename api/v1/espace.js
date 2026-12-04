@@ -9,6 +9,8 @@ import { audit } from '../_lib/audit.js';
 import { ipHash, newToken } from '../_lib/security.js';
 import { requireMember, memberActor } from '../_lib/auth.js';
 import { adminConfig as depotAdmin, saveConfig as saveDepot, fileLink } from '../_lib/depot.js';
+import { storage } from '../_lib/storage.js';
+import { randomUUID } from 'node:crypto';
 
 const parse = (schema, v) => {
   const r = schema.safeParse(v ?? {});
@@ -210,6 +212,27 @@ const ACTIONS = {
       retention_days: z.coerce.number().int().optional(), regenerate_qr: z.boolean().optional(), categories: z.array(z.unknown()).max(20).optional(),
     }).strict(), Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'action')));
     return { depot: await saveDepot(memberActor(m), input, ip) };
+  },
+
+  // Diagnostic : envoi réel d'un petit fichier de test DEPUIS LE NAVIGATEUR vers le bucket
+  // (même chemin que le client), puis vérification et effacement par le serveur.
+  async 'depot.test_upload'(m) {
+    need(m, 'qr.manage');
+    const key = `verification/${randomUUID()}`;
+    const body = 'Test d’envoi E-MAN PROD Annexe';
+    const size = Buffer.byteLength(body);
+    const prepared = storage().prepareUpload({ key, contentType: 'text/plain', size });
+    return { key, body, upload: prepared.upload };
+  },
+  async 'depot.test_check'(m, b, ip) {
+    need(m, 'qr.manage');
+    const f = parse(z.object({ key: z.string().regex(/^verification\/[0-9a-f-]{36}$/, 'Clé de test invalide.'), browser_status: z.number().int().min(0).max(599) }), b);
+    const store = storage();
+    const stat = await store.inspect({ storage_key: f.key }, 0).catch(() => null);
+    if (stat) await store.remove({ storage_key: f.key }).catch(() => {});
+    const ok = Boolean(stat) && f.browser_status >= 200 && f.browser_status < 300;
+    await audit(memberActor(m), 'depot.upload_tested', { type: 'depot', id: 'test' }, { result: ok ? 'ok' : 'echec', data: { browser_status: f.browser_status, received: Boolean(stat) }, ipHash: ip });
+    return { ok, received: Boolean(stat), browser_status: f.browser_status };
   },
 
   // --- Fiche commande : caractéristiques complétées par l'équipe, commentaires internes ---

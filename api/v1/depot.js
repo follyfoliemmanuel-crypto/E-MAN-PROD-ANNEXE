@@ -8,7 +8,8 @@
 // La référence renvoyée ne donne accès à rien ; un fichier non soumis n'est visible de personne.
 import { z } from 'zod';
 import { handler, send, readJson, readQuery, HttpError } from '../_lib/http.js';
-import { ipHash, assertCron } from '../_lib/security.js';
+import { ipHash, assertCron, rateLimit } from '../_lib/security.js';
+import { audit } from '../_lib/audit.js';
 import * as depot from '../_lib/depot.js';
 
 const Token = z.string().max(60);
@@ -44,6 +45,14 @@ export default handler({
     if (b.action === 'start') return send(res, 201, await depot.start(ip, { website: String(b.website || '').slice(0, 200), elapsed_ms: Number(b.elapsed_ms) || 0 }));
     if (b.action === 'file') return send(res, 201, await depot.signFile(ip, b.token, parse(File, b)));
     if (b.action === 'remove') return send(res, 200, await depot.removeFile(ip, b.token, parse(z.string().uuid('Fichier invalide.'), b.id)));
+    // Échec d'envoi vu par le navigateur du client (réseau ou stockage) : noté au journal pour
+    // l'équipe, sans aucune donnée personnelle, et freiné (un robot ne remplit pas le journal).
+    if (b.action === 'report') {
+      const r = parse(z.object({ status: z.number().int().min(0).max(599), online: z.boolean() }), { status: Number(b.status) || 0, online: b.online === true });
+      const logged = await rateLimit(`depot:report:${ip}`, 5, 60).then(() => true, () => false);
+      if (logged) await audit({ kind: 'visiteur', label: 'Dépôt public' }, 'depot.upload_failed', { type: 'depot', id: 'envoi' }, { result: 'echec', data: r, ipHash: ip });
+      return send(res, 200, { ok: true });
+    }
     if (b.action === 'submit') return send(res, 200, await depot.submit(ip, b.token, parse(Submit, b)));
     throw new HttpError(400, 'Action inconnue.');
   },

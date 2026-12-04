@@ -57,7 +57,7 @@ after(async () => { srv?.kill(); await c?.end(); });
 test('appel signé valide : accepté, journalisé au nom du siège (jamais d’un membre)', async () => {
   const r = await call(payloadOf('status'));
   assert.equal(r.status, 200);
-  assert.equal(r.data.result.version, '0.5.0');
+  assert.equal(r.data.result.version, '0.5.1');
   assert.ok(r.data.result.orders.recue >= 1);
   const a = await lastAudit();
   assert.deepEqual([a.actor_kind, a.app, a.action, a.result, a.actor_id], ['siege', 'siege', 'siege.status', 'ok', ADMIN.id]);

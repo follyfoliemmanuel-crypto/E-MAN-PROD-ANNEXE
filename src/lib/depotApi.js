@@ -33,12 +33,27 @@ export const depotApi = {
     try {
       res = await sendWithProgress(upload.url, { method: upload.method, headers: upload.headers, body: file }, onProgress);
     } catch {
-      throw new Error('Envoi interrompu. Vérifiez votre connexion, puis réessayez.');
+      // Le navigateur ne dit pas pourquoi : hors ligne, ou stockage qui refuse ce site (CORS).
+      const online = navigator.onLine !== false;
+      post('report', { status: 0, online }).catch(() => {});
+      throw new Error(online
+        ? 'Le fichier n’a pas pu être transmis au stockage. Réessayez dans un instant ; si cela continue, envoyez-le sur WhatsApp ou apportez-le à l’annexe.'
+        : 'Vous semblez hors connexion. Vérifiez votre connexion, puis réessayez.');
     }
-    if (!res.ok) throw new ApiError(res.status, res.status === 413 ? 'Fichier trop volumineux pour le stockage.' : 'Le stockage a refusé ce fichier. Réessayez.');
+    if (!res.ok) {
+      post('report', { status: res.status, online: true }).catch(() => {});
+      throw new ApiError(res.status, res.status === 413 ? 'Fichier trop volumineux pour le stockage.' : 'Le stockage a refusé ce fichier. Réessayez.');
+    }
     return id;
   },
   admin: () => view('depot').then((r) => r.depot),
+  /** Diagnostic : envoi réel depuis CE navigateur vers le bucket, puis contrôle par le serveur. */
+  async testUpload() {
+    const t = await espace('depot.test_upload');
+    let status = 0;
+    try { status = (await sendWithProgress(t.upload.url, { method: t.upload.method, headers: t.upload.headers, body: new Blob([t.body], { type: 'text/plain' }) }, () => {})).status; } catch { status = 0; }
+    return espace('depot.test_check', { key: t.key, browser_status: status });
+  },
   save: (settings) => espace('depot.settings', settings).then((r) => r.depot),
 };
 

@@ -74,7 +74,8 @@ export async function publicConfig() {
 export async function adminConfig() {
   const c = await depotConfig();
   const [{ n }] = await query(`select count(*)::int as n from orders where kind = 'qr' and status = 'recue' and deleted_at is null`);
-  return { ...c, url: `${PUBLIC_SITE}${DEPOT_PATH}`, new_count: n, storage_ready: await storageReady() };
+  const [{ f }] = await query(`select count(*)::int as f from audit_log where action = 'depot.upload_failed' and at > now() - interval '24 hours'`);
+  return { ...c, url: `${PUBLIC_SITE}${DEPOT_PATH}`, new_count: n, storage_ready: await storageReady(), upload_failures_24h: f };
 }
 async function storageReady() { try { storage(); return true; } catch { return false; } }
 export async function saveConfig(actor, input, ip) {

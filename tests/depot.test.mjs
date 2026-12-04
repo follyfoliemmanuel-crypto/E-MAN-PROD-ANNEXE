@@ -278,3 +278,23 @@ test('anti-abus : 12 envois par heure et par connexion', async () => {
   await c.query('delete from rate_events');
   await wait(10);
 });
+
+test('diagnostic : test d’envoi depuis le navigateur, échecs des clients signalés à l’équipe', async () => {
+  const t = await S.admin.act('depot.test_upload');
+  assert.equal(t.status, 200);
+  assert.match(t.data.key, /^verification\//);
+  const put = await fetch(t.data.upload.url, { method: 'PUT', headers: t.data.upload.headers, body: t.data.body });
+  const ok = await S.admin.act('depot.test_check', { key: t.data.key, browser_status: put.status });
+  assert.deepEqual([ok.data.ok, ok.data.received], [true, true]);
+  assert.ok(!(await mockState()).objects[t.data.key], 'fichier de test effacé');
+  const t2 = await S.admin.act('depot.test_upload');
+  const ko = await S.admin.act('depot.test_check', { key: t2.data.key, browser_status: 0 });
+  assert.deepEqual([ko.data.ok, ko.data.received], [false, false]);
+  assert.equal((await S.admin.act('depot.test_check', { key: 'depots/2026/12/autre', browser_status: 200 })).status, 400, 'seules les clés de test peuvent être effacées');
+  assert.equal((await S.op.act('depot.test_upload')).status, 403);
+  await c.query('delete from rate_events');
+  for (let i = 0; i < 7; i += 1) assert.equal((await client().depot('report', { status: 0, online: true })).status, 200);
+  const n = (await c.query(`select count(*)::int as n from audit_log where action = 'depot.upload_failed' and at > now() - interval '1 minute'`)).rows[0].n;
+  assert.equal(n, 5, 'journal freiné : 5 signalements par heure et par connexion');
+  assert.ok((await S.admin.view('depot')).data.depot.upload_failures_24h >= 5);
+});
