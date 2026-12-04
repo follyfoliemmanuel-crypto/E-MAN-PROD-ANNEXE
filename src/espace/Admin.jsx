@@ -3,9 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { view, espace, auth, fmtDate, fmtDay } from '../lib/api.js';
 import { useEspace } from './Espace.jsx';
 import { Field, Alert, MfaSetup } from './Auth.jsx';
-import { Qr } from '../components/Qr.jsx';
 
-const SITE = 'https://annexe.emanprod.com';
 function useLoad(fn, deps = []) {
   const [state, set] = useState({ data: null, error: '' });
   const load = () => fn().then((data) => set({ data, error: '' })).catch((e) => set((s) => ({ data: s.data, error: e.message })));
@@ -30,51 +28,6 @@ function CopyLink({ link, hours }) {
       <p className="small">Lien valable {hours} h, à usage unique. Transmettez-le <strong>uniquement</strong> à la personne concernée (WhatsApp, SMS).</p>
       <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Lien" />
       <button type="button" className="btn line" onClick={() => navigator.clipboard?.writeText(link).then(() => setCopied(true))}>{copied ? 'Copié' : 'Copier le lien'}</button>
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------------------- QR codes
-export function QrCodes() {
-  const [data, error, load] = useLoad(() => view('qr'));
-  const [label, setLabel] = useState('');
-  const [print, setPrint] = useState(null);
-  const { act, error: err, busy } = useAction();
-  if (print) {
-    const url = `${SITE}/d/${print.code}`;
-    return (
-      <div className="printQr">
-        <div className="noPrint actions"><button type="button" className="btn red" onClick={() => window.print()}>Imprimer</button><button type="button" className="btn line" onClick={() => setPrint(null)}>Retour</button></div>
-        <div className="qrSheet">
-          <img src="/logo-eman-prod.png" alt="E-MAN PROD" height="48" />
-          <h1>Envoyez vos fichiers</h1>
-          <p>Scannez ce code avec l’appareil photo de votre téléphone.</p>
-          <Qr text={url} size={300} label={`QR code ${print.code}`} />
-          <p className="small">{url.replace('https://', '')}</p>
-          <p className="small muted">{print.label} · {print.code}</p>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="stackLg">
-      <header className="espaceHead"><h1>QR codes</h1><p className="muted">Chaque QR code imprimé (comptoir, vitrine…) mène au dépôt de fichiers. Les commandes gardent le QR code d’origine.</p></header>
-      <form className="panel row" onSubmit={async (e) => { e.preventDefault(); if (await act(() => espace('qr.create', { label }))) { setLabel(''); load(); } }}>
-        <Field label="Nom du nouveau QR code" placeholder="ex. Comptoir principal" required value={label} onChange={(e) => setLabel(e.target.value)} />
-        <button className="btn red" disabled={busy}>Créer</button>
-      </form>
-      <Alert error={error || err} />
-      {data && (data.codes.length ? (
-        <table className="list">
-          <thead><tr><th>Code</th><th>Nom</th><th>Dépôts</th><th>Créé</th><th>État</th><th /></tr></thead>
-          <tbody>{data.codes.map((c) => (
-            <tr key={c.id}><td><code>{c.code}</code></td><td>{c.label}</td><td>{c.deposits_count}</td><td>{fmtDay(c.created_at)}</td>
-              <td>{c.active ? 'Actif' : `Désactivé le ${fmtDay(c.deactivated_at)}`}</td>
-              <td className="actions">{c.active && <><button type="button" className="link" onClick={() => setPrint(c)}>Imprimer</button>
-                <button type="button" className="link danger" onClick={async () => { if (window.confirm(`Désactiver « ${c.label} » ? Il ne permettra plus de déposer des fichiers.`) && await act(() => espace('qr.deactivate', { id: c.id }))) load(); }}>Désactiver</button></>}</td></tr>
-          ))}</tbody>
-        </table>
-      ) : <p className="panel muted">Aucun QR code. Créez-en un pour le comptoir.</p>)}
     </div>
   );
 }
@@ -199,7 +152,7 @@ const ACTIONS = {
   'member.invited': 'Membre invité', 'member.activated': 'Compte activé', 'member.role_changed': 'Rôle modifié', 'member.disabled': 'Membre désactivé', 'member.reactivated': 'Membre réactivé',
   'member.reset_link_created': 'Lien de mot de passe créé', 'member.password_reset': 'Nouveau mot de passe', 'member.password_changed': 'Mot de passe changé', 'member.invitation_renewed': 'Invitation renouvelée',
   'order.created': 'Commande créée', 'order.status_changed': 'Statut de commande', 'order.first_opened': 'Commande ouverte',
-  'qr.created': 'QR code créé', 'qr.deactivated': 'QR code désactivé', 'banner.created': 'Bannière créée', 'banner.updated': 'Bannière modifiée', 'banner.deleted': 'Bannière supprimée', 'banner.moved': 'Bannière déplacée',
+  'depot.settings_updated': 'Réglages du dépôt', 'order.specs_updated': 'Caractéristiques modifiées', 'order.note_added': 'Commentaire interne', 'order.files_purged': 'Fichiers effacés (conservation)', 'file.opened': 'Fichier ouvert', 'file.rejected': 'Fichier refusé', 'security.upload_blocked': 'Fichier dangereux bloqué', 'security.depot_blocked': 'Envoi automatisé bloqué', 'banner.created': 'Bannière créée', 'banner.updated': 'Bannière modifiée', 'banner.deleted': 'Bannière supprimée', 'banner.moved': 'Bannière déplacée',
   'siege.refused': 'Appel du siège refusé',
 };
 export function Journal() {

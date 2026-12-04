@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { Header, Footer } from './components/Layout.jsx';
 import { Home } from './pages/Home.jsx';
 import { Depot } from './pages/Depot.jsx';
+import { DepotPoster } from './pages/DepotPoster.jsx';
 import { Services } from './pages/Services.jsx';
 import { QrPage } from './pages/QrPage.jsx';
 import { Contact } from './pages/Contact.jsx';
@@ -18,20 +19,23 @@ function NotFound() {
 
 export function route(path) {
   const p = path.replace(/\/+$/, '') || '/';
-  const qr = p.match(/^\/d\/([A-HJ-NP-Z2-9]{6})$/i);
-  if (qr) return { page: <Depot qrCode={qr[1].toUpperCase()} />, title: 'Déposer des fichiers' };
   if (p === '/connexion') return { page: <Connexion />, title: 'Connexion des membres' };
   const tok = p.match(/^\/(invitation|mot-de-passe)\/([A-Za-z0-9_-]{43})$/);
   if (tok) return { page: <SetPassword token={tok[2]} kind={tok[1] === 'invitation' ? 'invitation' : 'reset'} />, title: tok[1] === 'invitation' ? 'Invitation' : 'Nouveau mot de passe' };
-  const page = { '/': <Home />, '/depot': <Depot />, '/services': <Services />, '/qr-code': <QrPage />, '/nous-trouver': <Contact /> }[p];
+  const page = { '/': <Home />, '/services': <Services />, '/qr-code': <QrPage />, '/nous-trouver': <Contact /> }[p];
   return page ? { page, title: TITLES[p] } : { page: <NotFound />, title: 'Page introuvable' };
 }
 
 export function App() {
   const path = window.location.pathname;
   const espace = /^\/espace(\/|$)/.test(path);
-  const { page, title } = espace ? { page: null, title: 'Espace des membres' } : route(path);
+  // Dépôt de fichiers : pages autonomes, comme au siège (ni menu ni pied de page).
+  // Ancien lien /d/CODE : même formulaire (un seul lien permanent, /depot).
+  const depot = /^\/(depot|d\/[A-Za-z0-9]{6})\/?$/.test(path);
+  const poster = /^\/depot\/affiche\/?$/.test(path);
+  const { page, title } = espace ? { page: null, title: 'Espace des membres' } : depot ? { page: null, title: 'Déposer des fichiers' } : poster ? { page: null, title: 'Affiche du QR code' } : route(path);
   useEffect(() => { document.title = `${title} — E-MAN PROD Annexe`; }, [title]);
+  if (depot || poster) return <div className="sg depotPage">{poster ? <DepotPoster /> : <Depot />}</div>;
   if (espace) return <><a className="skip" href="#contenu">Aller au contenu</a><Espace path={path} /></>;
   return (
     <>

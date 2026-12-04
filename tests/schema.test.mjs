@@ -31,7 +31,7 @@ after(async () => { await c?.end(); });
 
 test('les migrations s’appliquent sur une base vide, puis ne font plus rien', async () => {
   const applied = await migrate(db, DIR);
-  assert.deepEqual(applied.map((m) => m.version), ['001', '002']);
+  assert.deepEqual(applied.map((m) => m.version), ['001', '002', '003']);
   assert.deepEqual(await migrate(db, DIR), []);
 });
 
@@ -84,7 +84,9 @@ test('commandes : référence AX-AAAA-NNNNN, cohérence QR / classique, conserva
   assert.match(o.reference, /^AX-\d{4}-\d{5}$/);
   assert.equal(o.status, 'recue');
   await c.query(`insert into orders (kind, channel, qr_code_id, title) values ('qr', 'qr', $1, 'Photocopies')`, [qr]);
-  await fails(`insert into orders (kind, channel, title) values ('qr', 'qr', 'QR sans code')`, [], '23514');
+  // Depuis la migration 003 (un seul lien /depot, comme au siège) : commande QR sans QR code nommé.
+  await c.query(`insert into orders (kind, channel, title) values ('qr', 'qr', 'Dépôt par le lien /depot')`);
+  await c.query(`insert into orders (kind, channel, title, status) values ('qr', 'qr', 'En attente', 'en_attente_precisions')`);
   await fails(`insert into orders (kind, channel, qr_code_id, title) values ('classique', 'site', $1, 'Classique avec QR')`, [qr], '23514');
   await fails(`insert into orders (kind, channel, title, status) values ('classique', 'site', 'Statut inventé', 'ouverte')`, [], '23514');
   await fails(`insert into orders (kind, channel, title, retention_until) values ('classique', 'site', 'Active', now())`, [], '23514');

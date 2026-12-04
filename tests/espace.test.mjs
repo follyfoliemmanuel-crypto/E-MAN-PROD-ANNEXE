@@ -133,13 +133,13 @@ test('invitation d’un agent depuis l’espace, puis connexion sans 2FA (rôle 
   S.agentId = (await c.query('select id from members where email = $1', [AGENT.email])).rows[0].id;
 });
 
-test('droits : l’agent ne voit ni les membres, ni le journal, ni les QR codes, ni les bannières', async () => {
-  for (const v of ['members', 'roles', 'audit', 'qr', 'banners']) assert.equal((await S.agent.view(v)).status, 403, v);
-  for (const [a, b] of [['member.invite', { email: 'y@a.test', full_name: 'Y Y', role: 'admin_annexe' }], ['qr.create', { label: 'Test' }], ['banner.delete', { id: '00000000-0000-4000-8000-000000000000' }], ['member.role', { id: S.agentId, role: 'admin_annexe' }]]) {
+test('droits : l’agent ne voit ni les membres, ni le journal, ni les réglages du dépôt, ni les bannières', async () => {
+  for (const v of ['members', 'roles', 'audit', 'depot', 'banners']) assert.equal((await S.agent.view(v)).status, 403, v);
+  for (const [a, b] of [['member.invite', { email: 'y@a.test', full_name: 'Y Y', role: 'admin_annexe' }], ['depot.settings', { enabled: false }], ['banner.delete', { id: '00000000-0000-4000-8000-000000000000' }], ['member.role', { id: S.agentId, role: 'admin_annexe' }]]) {
     assert.equal((await S.agent.act(a, b)).status, 403, a);
   }
   // Rôle envoyé par le navigateur : ignoré, toujours relu en base.
-  assert.equal((await S.agent.post('/api/v1/espace', { action: 'qr.create', label: 'X', role: 'admin_annexe', permissions: ['qr.manage'] })).status, 403);
+  assert.equal((await S.agent.post('/api/v1/espace', { action: 'depot.settings', enabled: false, role: 'admin_annexe', permissions: ['qr.manage'] })).status, 403);
   assert.equal((await client().view('dashboard')).status, 401);
 });
 
@@ -264,15 +264,15 @@ test('bannières : gérées par l’administrateur, publiques, images et liens l
   assert.equal((await lastAudit('banner.deleted')).actor_label, ADMIN.name);
 });
 
-test('QR codes : création (code sans caractère ambigu), désactivation', async () => {
-  const q = await S.admin.act('qr.create', { label: `Comptoir ${tag}` });
-  assert.match(q.data.code, /^[A-HJ-NP-Z2-9]{6}$/);
-  assert.equal((await S.admin.act('qr.deactivate', { id: q.data.id })).status, 200);
-  assert.equal((await S.admin.act('qr.deactivate', { id: q.data.id })).status, 404);
+test('QR codes nommés retirés : un seul lien permanent /depot, comme au siège', async () => {
+  assert.equal((await S.admin.act('qr.create', { label: 'Comptoir' })).status, 400);
+  assert.equal((await S.admin.view('qr')).status, 400);
+  const d = await S.admin.view('depot');
+  assert.equal(d.data.depot.url, 'https://annexe.emanprod.com/depot');
 });
 
 test('sécurité : requête d’un autre site refusée, journal sans secret, déconnexion', async () => {
-  assert.equal((await S.admin.post('/api/v1/espace', { action: 'qr.create', label: 'X' }, { origin: 'https://pirate.example' })).status, 403);
+  assert.equal((await S.admin.post('/api/v1/espace', { action: 'depot.settings', enabled: false }, { origin: 'https://pirate.example' })).status, 403);
   const leaked = await c.query(`select count(*)::int as n from audit_log where data::text ilike any($1)`, [[`%${ADMIN.pw}%`, `%${S.secret}%`, '%scrypt$%']]);
   assert.equal(leaked.rows[0].n, 0);
   const j = await S.admin.view('audit');

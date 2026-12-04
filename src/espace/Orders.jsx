@@ -3,11 +3,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { view, espace, api, fmtDate } from '../lib/api.js';
 import { useEspace } from './Espace.jsx';
 import { Field, Alert } from './Auth.jsx';
+import { DepotRequest, WorkSpecs, OrderFilesPanel } from './DepotOrder.jsx';
+import { addNote } from '../lib/depotApi.js';
 
-export const STATUS = { recue: 'Reçue', prise_en_charge: 'Prise en charge', en_traitement: 'En traitement', traitee: 'Traitée', cloturee: 'Clôturée', annulee: 'Annulée' };
-const ACTION_LABEL = { prise_en_charge: 'Prendre en charge', en_traitement: 'Passer en traitement', traitee: 'Marquer traitée', cloturee: 'Clôturer', annulee: 'Annuler la commande' };
+export const STATUS = { recue: 'Reçue', prise_en_charge: 'Prise en charge', en_traitement: 'En traitement', en_attente_precisions: 'En attente (précisions du client)', traitee: 'Traitée', cloturee: 'Clôturée', annulee: 'Annulée' };
+const ACTION_LABEL = { prise_en_charge: 'Prendre en charge', en_traitement: 'Passer en traitement', en_attente_precisions: 'Mettre en attente (précisions du client)', traitee: 'Marquer traitée', cloturee: 'Clôturer', annulee: 'Annuler la commande' };
 export const Status = ({ s }) => <span className={`status s-${s}`}>{STATUS[s] || s}</span>;
-const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} Mo` : `${Math.max(1, Math.round(n / 1024))} Ko`);
 
 function useLoad(fn, deps = []) {
   const [state, set] = useState({ data: null, error: '' });
@@ -29,7 +30,7 @@ export function Dashboard() {
           <div className="tiles">
             <a className="tile" href="/espace/commandes?status=recue"><strong>{count('classique', ['recue'])}</strong><span>commandes classiques à prendre en charge</span></a>
             <a className="tile" href="/espace/commandes-qr?status=recue"><strong>{count('qr', ['recue'])}</strong><span>commandes QR à prendre en charge</span></a>
-            <a className="tile" href="/espace/commandes?open=1"><strong>{count('classique', ['prise_en_charge', 'en_traitement', 'traitee']) + count('qr', ['prise_en_charge', 'en_traitement', 'traitee'])}</strong><span>en cours</span></a>
+            <a className="tile" href="/espace/commandes?open=1"><strong>{count('classique', ['prise_en_charge', 'en_traitement', 'en_attente_precisions', 'traitee']) + count('qr', ['prise_en_charge', 'en_traitement', 'en_attente_precisions', 'traitee'])}</strong><span>en cours</span></a>
           </div>
           <section className="panel">
             <h2>Dernières commandes ouvertes</h2>
@@ -104,11 +105,11 @@ export function Orders({ kind }) {
       <Alert error={error} />
       {data && (data.orders.length ? (
         <table className="list">
-          <thead><tr><th>Référence</th><th>Objet</th><th>Client</th>{kind === 'qr' && <th>QR code</th>}<th>Statut</th><th>Reçue</th><th>Suivi</th></tr></thead>
+          <thead><tr><th>Référence</th><th>Objet</th><th>Client</th>{kind === 'qr' && <th>Fichiers</th>}<th>Statut</th><th>Reçue</th><th>Suivi</th></tr></thead>
           <tbody>{data.orders.map((o) => (
             <tr key={o.id} className={o.first_opened_at ? '' : 'unread'}>
               <td><a href={`/espace/commande/${o.reference}`}>{o.reference}</a>{!o.first_opened_at && <span className="newDot" title="Jamais ouverte">nouvelle</span>}</td>
-              <td>{o.title}</td><td>{o.depositor || '—'}</td>{kind === 'qr' && <td>{o.qr_label || '—'}</td>}
+              <td>{o.title}</td><td>{o.depositor || '—'}</td>{kind === 'qr' && <td>{o.files}</td>}
               <td><Status s={o.status} /></td><td>{fmtDate(o.received_at)}</td>
               <td className="small">{o.viewers.length ? <span className="viewing">Ouverte par {o.viewers.map((v) => v.full_name).join(', ')}</span> : o.assigned_to ? `Suivie par ${o.assigned_to}` : '—'}</td>
             </tr>
@@ -135,7 +136,7 @@ function usePresence(reference, enabled) {
 }
 
 export function OrderDetail({ reference }) {
-  const { can, run, me } = useEspace();
+  const { can, run, me, notify } = useEspace();
   const [data, error, load] = useLoad(() => view('order', { ref: reference }), [reference]);
   usePresence(reference, can('orders.open'));
   const [busy, setBusy] = useState('');
@@ -144,7 +145,7 @@ export function OrderDetail({ reference }) {
   const [cancelling, setCancelling] = useState(false);
   useEffect(() => { const t = setInterval(load, 20000); return () => clearInterval(t); }, [reference]);
   if (!data) return <div className="stackLg"><a href="/espace/commandes">← Commandes</a><Alert error={error} />{!error && <p className="muted">Chargement…</p>}</div>;
-  const { order: o, history, files, viewers, next } = data;
+  const { order: o, history, files, notes, viewers, next } = data;
   const others = viewers.filter((v) => v.id !== me.id);
   const go = async (to) => {
     setBusy(to); setErr('');
@@ -159,20 +160,27 @@ export function OrderDetail({ reference }) {
       </header>
       {others.length > 0 && <p className="alert info">Ouverte en ce moment par {others.map((v) => v.full_name).join(', ')}.</p>}
       <div className="cols2">
-        <section className="panel stack">
-          <h2>Demande</h2>
-          <dl className="facts">
-            <dt>Client</dt><dd>{o.depositor_name || '—'}</dd>
-            {o.depositor_phone && <><dt>Téléphone</dt><dd><a href={`tel:${o.depositor_phone.replace(/[^+0-9]/g, '')}`}>{o.depositor_phone}</a></dd></>}
-            {o.depositor_email && <><dt>E-mail</dt><dd>{o.depositor_email}</dd></>}
-            <dt>Reçue</dt><dd>{fmtDate(o.received_at)}</dd>
-            <dt>Suivie par</dt><dd>{o.assigned_name || '—'}</dd>
-            {o.retention_until && <><dt>Fichiers gardés jusqu’au</dt><dd>{fmtDate(o.retention_until)}</dd></>}
-          </dl>
-          {o.message && <p className="message">{o.message}</p>}
-          <h3>Fichiers</h3>
-          {files.length ? <ul className="files">{files.map((f) => <li key={f.id}>{f.original_name} <span className="muted small">{size(f.size_bytes)}{f.expired ? ' · effacé' : ''}</span></li>)}</ul> : <p className="muted small">Aucun fichier joint.</p>}
-        </section>
+        <div className="sg blocks">
+          {o.request_details ? <DepotRequest order={o} /> : (
+            <section className="panel stack">
+              <h2>Demande</h2>
+              {o.message ? <p className="message">{o.message}</p> : <p className="muted small">Pas de détail saisi.</p>}
+            </section>
+          )}
+          <section className="panel stack">
+            <dl className="facts">
+              <dt>Client</dt><dd>{o.depositor_name || '—'}</dd>
+              {o.depositor_phone && <><dt>Téléphone</dt><dd><a href={`tel:${o.depositor_phone.replace(/[^+0-9]/g, '')}`}>{o.depositor_phone}</a></dd></>}
+              {o.depositor_email && <><dt>E-mail</dt><dd>{o.depositor_email}</dd></>}
+              <dt>Reçue</dt><dd>{fmtDate(o.received_at)}</dd>
+              <dt>Suivie par</dt><dd>{o.assigned_name || '—'}</dd>
+            </dl>
+          </section>
+          <WorkSpecs order={o} notify={notify} onSaved={load} disabled={!can('orders.process') || ['cloturee', 'annulee'].includes(o.status)} />
+          {can('files.download') ? <OrderFilesPanel order={{ ...o, files: files.filter((f) => !f.expired), files_expire_at: o.retention_until }} notify={notify} />
+            : <div className="recordBlock"><h3 className="blockTitle">Fichiers ({files.length})</h3><p className="muted">Votre rôle ne permet pas d’ouvrir les fichiers.</p></div>}
+          <Notes reference={reference} notes={notes} canWrite={can('orders.process')} onSaved={load} />
+        </div>
         <section className="panel stack">
           <h2>Traitement</h2>
           {next.length ? (
@@ -194,6 +202,31 @@ export function OrderDetail({ reference }) {
           </ol>
         </section>
       </div>
+    </div>
+  );
+}
+
+/** Commentaires internes de l'équipe : jamais visibles du client, jamais modifiables. */
+function Notes({ reference, notes, canWrite, onSaved }) {
+  const [body, setBody] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try { await addNote(reference, body); setBody(''); onSaved(); } catch (err) { setError(err.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="recordBlock">
+      <h3 className="blockTitle">Commentaires internes <span className="muted">(visibles de l’équipe seulement)</span></h3>
+      {notes.length ? <ul className="noteList">{notes.map((n) => <li key={n.id}><span className="small muted">{n.author_label} · {fmtDate(n.created_at)}</span><p>{n.body}</p></li>)}</ul> : <p className="muted">Aucun commentaire.</p>}
+      {canWrite && (
+        <form className="stack" onSubmit={submit}>
+          <label className="field"><span className="fieldLabel">Ajouter un commentaire</span><textarea rows={2} maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} /></label>
+          {error && <p className="formError" role="alert">{error}</p>}
+          <div className="formActions"><button className="btn btnPrimary btnSmall" disabled={busy || !body.trim()}>{busy ? 'Enregistrement…' : 'Ajouter'}</button></div>
+        </form>
+      )}
     </div>
   );
 }

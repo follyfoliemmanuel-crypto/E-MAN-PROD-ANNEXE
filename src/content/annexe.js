@@ -10,6 +10,4 @@ export const ANNEXE = {
   mapsLink: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('Agbavi Yésuvito Lomé Togo'),
   siege: { name: 'Nouveau Marché de Baguida', site: 'https://emanprod.com' },
   depotUrl: 'https://annexe.emanprod.com/depot',
-  // Le dépôt en ligne ouvre quand le serveur de réception (stockage, commandes) est en service.
-  depotOpen: false,
 };

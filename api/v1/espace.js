@@ -1,14 +1,14 @@
 // /api/v1/espace — espace des membres (connexion obligatoire, droits relus en base à chaque appel).
-//   GET ?view=dashboard | orders | order&ref= | members | roles | qr | banners | audit
+//   GET ?view=dashboard | orders | order&ref= | file&id= | members | roles | depot | banners | audit
 //   POST { action, ... }   voir ACTIONS (commandes, présence, QR codes, membres, bannières)
 // Les permissions sensibles (annuler, gérer les membres…) exigent un code 2FA récent.
-import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { handler, send, readJson, readQuery, HttpError, siteUrl } from '../_lib/http.js';
 import { query, one } from '../_lib/db.js';
 import { audit } from '../_lib/audit.js';
 import { ipHash, newToken } from '../_lib/security.js';
 import { requireMember, memberActor } from '../_lib/auth.js';
+import { adminConfig as depotAdmin, saveConfig as saveDepot, fileLink } from '../_lib/depot.js';
 
 const parse = (schema, v) => {
   const r = schema.safeParse(v ?? {});
@@ -24,16 +24,16 @@ const Phone = z.string().trim().regex(/^\+?[0-9 ().-]{6,25}$/, 'Téléphone inva
 const has = (m, p) => m.permissions.includes(p);
 const need = (m, p) => { if (!has(m, p)) throw new HttpError(403, 'Vous n’avez pas la permission pour cette action.'); };
 
-export const STATUS_LABELS = { recue: 'Reçue', prise_en_charge: 'Prise en charge', en_traitement: 'En traitement', traitee: 'Traitée', cloturee: 'Clôturée', annulee: 'Annulée' };
+export const STATUS_LABELS = { recue: 'Reçue', prise_en_charge: 'Prise en charge', en_traitement: 'En traitement', en_attente_precisions: 'En attente (précisions du client)', traitee: 'Traitée', cloturee: 'Clôturée', annulee: 'Annulée' };
 const NEXT = {
-  recue: ['prise_en_charge', 'annulee'], prise_en_charge: ['en_traitement', 'annulee'], en_traitement: ['traitee', 'annulee'],
+  recue: ['prise_en_charge', 'en_attente_precisions', 'annulee'], prise_en_charge: ['en_traitement', 'en_attente_precisions', 'annulee'],
+  en_traitement: ['traitee', 'en_attente_precisions', 'annulee'], en_attente_precisions: ['en_traitement', 'annulee'],
   traitee: ['cloturee', 'annulee'], cloturee: [], annulee: [],
 };
-const PERM_FOR = { prise_en_charge: 'orders.process', en_traitement: 'orders.process', traitee: 'orders.process', cloturee: 'orders.close', annulee: 'orders.cancel' };
+const PERM_FOR = { prise_en_charge: 'orders.process', en_traitement: 'orders.process', en_attente_precisions: 'orders.process', traitee: 'orders.process', cloturee: 'orders.close', annulee: 'orders.cancel' };
 const PRESENCE_TTL = 90;
 const IMAGES = ['/images/banniere-bache.jpg', '/images/banniere-autocollants.jpg', '/images/banniere-decoupe.jpg'];
 const LINKS = ['/', '/depot', '/services', '/qr-code', '/nous-trouver'];
-const QR_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const viewers = (orderIds) => (orderIds.length ? query(
   `select p.order_id, m.id, m.full_name, min(p.opened_at) as since from order_presence p join members m on m.id = p.member_id
@@ -53,7 +53,7 @@ const VIEWS = {
     const f = parse(z.object({ kind: z.enum(['classique', 'qr']).optional(), status: z.enum(Object.keys(NEXT)).optional(), open: z.enum(['1']).optional(), q: z.string().trim().max(80).optional() }), q);
     const rows = await query(
       `select o.id, o.reference, o.kind, o.channel, o.title, o.status, o.received_at, o.first_opened_at, o.closed_at,
-              d.full_name as depositor, a.full_name as assigned_to, qr.label as qr_label
+              d.full_name as depositor, a.full_name as assigned_to, qr.label as qr_label, (select count(*)::int from files f where f.order_id = o.id and f.upload_state = 'valide' and f.deleted_at is null) as files
          from orders o left join depositors d on d.id = o.depositor_id left join members a on a.id = o.assigned_to left join qr_codes qr on qr.id = o.qr_code_id
         where o.deleted_at is null and ($1::text is null or o.kind = $1) and ($2::text is null or o.status = $2)
           and ($3::boolean is not true or o.status not in ('cloturee', 'annulee'))
@@ -75,8 +75,18 @@ const VIEWS = {
     const history = await query('select from_status, to_status, actor_kind, actor_label, note, at from order_status_history where order_id = $1 order by at', [o.id]);
     const files = await query(`select id, original_name, mime_type, size_bytes::float8 as size_bytes, uploaded_at, retention_state, deleted_at is not null as expired
                                  from files where order_id = $1 and upload_state = 'valide' order by uploaded_at`, [o.id]);
+    const notes = await query('select id, author_label, body, created_at from order_notes where order_id = $1 order by created_at', [o.id]);
+    const specs_history = await query(`select at, actor_label, data from audit_log where entity_type = 'order' and entity_id = $1 and action = 'order.specs_updated' order by id desc limit 30`, [o.reference]);
     const next = NEXT[o.status].filter((s) => has(m, PERM_FOR[s]));
-    return { order: o, history, files, viewers: (await viewers([o.id])).map(({ id, full_name, since }) => ({ id, full_name, since })), next };
+    return { order: o, history, files, notes, specs_history, viewers: (await viewers([o.id])).map(({ id, full_name, since }) => ({ id, full_name, since })), next };
+  },
+  // Lien de lecture temporaire (5 min) d'un fichier de commande, après contrôle du droit.
+  async file(m, q) {
+    need(m, 'files.download');
+    const id = parse(Uuid, q.id);
+    const link = await fileLink(id, { inline: q.inline === '1' });
+    await audit(memberActor(m), 'file.opened', { type: 'file', id }, { data: { inline: q.inline === '1' } });
+    return link;
   },
   async members(m) {
     need(m, 'members.manage');
@@ -92,9 +102,9 @@ const VIEWS = {
     const permissions = await query('select key, label, category, sensitive from permissions order by category, label');
     return { roles, permissions };
   },
-  async qr(m) {
+  async depot(m) {
     need(m, 'qr.manage');
-    return { codes: await query('select id, code, label, active, created_at, deactivated_at, deposits_count from qr_codes order by active desc, created_at desc') };
+    return { depot: await depotAdmin() };
   },
   async banners(m) {
     need(m, 'content.manage');
@@ -192,25 +202,35 @@ const ACTIONS = {
     return { reference: o.reference };
   },
 
-  async 'qr.create'(m, b, ip) {
+  // --- Dépôt par QR code (réglages) ---
+  async 'depot.settings'(m, b, ip) {
     need(m, 'qr.manage');
-    const f = parse(z.object({ label: txt('Nom du QR code', 2, 80) }), b);
-    for (let i = 0; i < 5; i += 1) {
-      const code = Array.from({ length: 6 }, () => QR_ALPHABET[randomInt(QR_ALPHABET.length)]).join('');
-      const r = await query('insert into qr_codes (code, label, created_by) values ($1, $2, $3) on conflict (code) do nothing returning id, code', [code, f.label, m.id]);
-      if (r.length) {
-        await audit(memberActor(m), 'qr.created', { type: 'qr', id: code }, { data: { label: f.label }, ipHash: ip });
-        return r[0];
-      }
-    }
-    throw new HttpError(500, 'Création du QR code impossible, réessayez.');
+    const input = parse(z.object({
+      enabled: z.boolean().optional(), max_files: z.coerce.number().int().optional(), max_file_mb: z.coerce.number().int().optional(),
+      retention_days: z.coerce.number().int().optional(), regenerate_qr: z.boolean().optional(), categories: z.array(z.unknown()).max(20).optional(),
+    }).strict(), Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'action')));
+    return { depot: await saveDepot(memberActor(m), input, ip) };
   },
-  async 'qr.deactivate'(m, b, ip) {
-    need(m, 'qr.manage');
-    const f = parse(z.object({ id: Uuid }), b);
-    const r = await query('update qr_codes set active = false, deactivated_at = now(), deactivated_by_label = $2 where id = $1 and active returning code', [f.id, m.full_name]);
-    if (!r.length) throw new HttpError(404, 'QR code introuvable ou déjà désactivé.');
-    await audit(memberActor(m), 'qr.deactivated', { type: 'qr', id: r[0].code }, { ipHash: ip });
+
+  // --- Fiche commande : caractéristiques complétées par l'équipe, commentaires internes ---
+  async 'order.specs'(m, b, ip) {
+    need(m, 'orders.process');
+    const f = parse(z.object({ ref: Ref, work_specs: z.record(z.string().trim().min(1).max(40), z.string().trim().max(300)) }), b);
+    if (Object.keys(f.work_specs).length > 30) throw new HttpError(400, '30 caractéristiques au maximum.');
+    const o = await one('select id, work_specs, status from orders where reference = $1 and deleted_at is null', [f.ref]);
+    if (!o) throw new HttpError(404, 'Commande introuvable.');
+    if (['cloturee', 'annulee'].includes(o.status)) throw new HttpError(409, 'Commande terminée : ses caractéristiques ne se modifient plus.');
+    await query('update orders set work_specs = $2::jsonb where id = $1 returning id', [o.id, JSON.stringify(f.work_specs)]);
+    await audit(memberActor(m), 'order.specs_updated', { type: 'order', id: f.ref }, { data: { before: o.work_specs || {}, after: f.work_specs }, ipHash: ip });
+    return { ok: true };
+  },
+  async 'order.note'(m, b, ip) {
+    need(m, 'orders.process');
+    const f = parse(z.object({ ref: Ref, body: txt('Commentaire', 1, 2000) }), b);
+    const o = await one('select id from orders where reference = $1 and deleted_at is null', [f.ref]);
+    if (!o) throw new HttpError(404, 'Commande introuvable.');
+    await query('insert into order_notes (order_id, member_id, author_label, body) values ($1, $2, $3, $4) returning id', [o.id, m.id, m.full_name, f.body]);
+    await audit(memberActor(m), 'order.note_added', { type: 'order', id: f.ref }, { ipHash: ip });
     return { ok: true };
   },
 
@@ -319,7 +339,7 @@ const ACTIONS = {
 export default handler({
   async GET(req, res) {
     const m = await requireMember(req);
-    const q = readQuery(req, { view: z.enum(Object.keys(VIEWS)).optional(), ref: z.string().max(30).optional(), kind: z.string().max(20).optional(), status: z.string().max(20).optional(), open: z.string().max(1).optional(), q: z.string().max(80).optional(), before: z.string().max(20).optional() });
+    const q = readQuery(req, { view: z.enum(Object.keys(VIEWS)).optional(), ref: z.string().max(30).optional(), id: z.string().max(40).optional(), inline: z.string().max(1).optional(), kind: z.string().max(20).optional(), status: z.string().max(20).optional(), open: z.string().max(1).optional(), q: z.string().max(80).optional(), before: z.string().max(20).optional() });
     const { view = 'dashboard', ...rest } = q;
     send(res, 200, await VIEWS[view](m, rest));
   },

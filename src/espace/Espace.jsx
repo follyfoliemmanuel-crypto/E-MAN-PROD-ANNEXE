@@ -3,7 +3,9 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api, auth } from '../lib/api.js';
 import { Field, Alert } from './Auth.jsx';
 import { Dashboard, Orders, OrderDetail } from './Orders.jsx';
-import { QrCodes, Banners as BannersAdmin, Members, Journal, Account } from './Admin.jsx';
+import { Banners as BannersAdmin, Members, Journal, Account } from './Admin.jsx';
+import { DepotAdmin } from './DepotAdmin.jsx';
+import { ConfirmProvider, useNotice } from './ui.jsx';
 
 const Ctx = createContext(null);
 export const useEspace = () => useContext(Ctx);
@@ -12,7 +14,7 @@ const MENU = [
   ['/espace', 'Tableau de bord', null],
   ['/espace/commandes', 'Commandes', 'orders.read'],
   ['/espace/commandes-qr', 'Commandes QR', 'orders.read'],
-  ['/espace/qr-codes', 'QR codes', 'qr.manage'],
+  ['/espace/depot', 'Dépôt par QR code', 'qr.manage'],
   ['/espace/bannieres', 'Bannières de l’accueil', 'content.manage'],
   ['/espace/membres', 'Membres', 'members.manage'],
   ['/espace/journal', 'Journal', 'audit.read'],
@@ -44,6 +46,7 @@ function StepUp({ onDone, onCancel, message }) {
 export function Espace({ path }) {
   const [me, setMe] = useState(undefined);
   const [step, setStep] = useState(null);
+  const [notify, notice] = useNotice();
   useEffect(() => {
     api('/api/v1/auth').then((r) => { if (!r.member) window.location.replace('/connexion'); else setMe(r.member); })
       .catch(() => setMe(null));
@@ -70,11 +73,11 @@ export function Espace({ path }) {
   const p = path.replace(/\/+$/, '');
   const ref = p.match(/^\/espace\/commande\/(AX-[0-9]{4}-[0-9]{5,})$/);
   let page; let section = p;
-  if (ref) { page = <OrderDetail reference={ref[1]} />; section = '/espace/commandes'; }
+  if (ref) { page = <OrderDetail reference={ref[1]} />; section = ''; }
   else if (p === '/espace') page = <Dashboard />;
   else if (p === '/espace/commandes' && can('orders.read')) page = <Orders kind="classique" />;
   else if (p === '/espace/commandes-qr' && can('orders.read')) page = <Orders kind="qr" />;
-  else if (p === '/espace/qr-codes' && can('qr.manage')) page = <QrCodes />;
+  else if (p === '/espace/depot' && can('qr.manage')) page = <div className="stackLg"><header className="espaceHead"><h1>Dépôt par QR code</h1><p className="muted">Le lien et le QR code mènent au formulaire public de dépôt de l’annexe.</p></header><div className="sg"><DepotAdmin notify={notify} /></div></div>;
   else if (p === '/espace/bannieres' && can('content.manage')) page = <BannersAdmin />;
   else if (p === '/espace/membres' && can('members.manage')) page = <Members />;
   else if (p === '/espace/journal' && can('audit.read')) page = <Journal />;
@@ -82,7 +85,8 @@ export function Espace({ path }) {
   else page = <div className="panel"><h1>Page introuvable</h1><p className="muted">Cette page n’existe pas ou votre rôle n’y donne pas accès.</p><a href="/espace">Tableau de bord</a></div>;
 
   return (
-    <Ctx.Provider value={{ me, can, run }}>
+    <Ctx.Provider value={{ me, can, run, notify }}>
+      <ConfirmProvider>
       <div className="espace">
         <aside className="espaceNav">
           <a href="/" className="brand"><img src="/logo-eman-prod.png" alt="E-MAN PROD" height="30" /><span>Annexe</span></a>
@@ -98,6 +102,8 @@ export function Espace({ path }) {
         <main id="contenu" className="espaceMain">{page}</main>
       </div>
       {step && <StepUp message={step.message} onDone={step.done} onCancel={step.cancel} />}
+      {notice}
+      </ConfirmProvider>
     </Ctx.Provider>
   );
 }

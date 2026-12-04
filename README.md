@@ -111,3 +111,7 @@ actions sensibles (annuler une commande, gérer les membres), journal non modifi
 
 Pas encore en service : le **dépôt de fichiers en ligne** (il faut d'abord le bucket Backblaze de
 l'annexe et ses clés). Les commandes QR apparaîtront dès son ouverture.
+
+## Dépôt de fichiers par QR code (v0.5.0)
+Voir `docs/DEPOT-QR-CODE.md`. Formulaire public : `/depot` ; affiche : `/depot/affiche` ;
+gestion : espace des membres → Commandes QR et Dépôt par QR code. Stockage : bucket `EMANANNEXE`.

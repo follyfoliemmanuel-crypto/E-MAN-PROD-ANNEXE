@@ -11,13 +11,15 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 loadEnv(root);
 const DIST = process.env.DIST || join(root, 'dist');
 const vercel = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8'));
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 const api = createApiMiddleware();
 
 function applyHeaders(pathname, res) {
   for (const rule of vercel.headers) {
     const re = new RegExp('^' + rule.source.replace(/\(\.\*\)/g, '.*').replace(/:path\*/g, '.*') + '$');
-    if (re.test(pathname)) for (const h of rule.headers) res.setHeader(h.key, h.value);
+    // Test local avec un faux stockage (http://127.0.0.1:…) : autorisé comme le vrai bucket.
+    const local = /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.B2_ENDPOINT || '') ? process.env.B2_ENDPOINT : null;
+    if (re.test(pathname)) for (const h of rule.headers) res.setHeader(h.key, local && h.key === 'Content-Security-Policy' ? h.value.replaceAll('https://*.backblazeb2.com', `https://*.backblazeb2.com ${local}`) : h.value);
   }
 }
 
